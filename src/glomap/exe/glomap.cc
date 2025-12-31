@@ -179,22 +179,26 @@ int RunRotationAverager(int argc, char** argv) {
   // Add cameras and images to reconstruction
   for (auto& [image_id, image] : temp_images) {
     image.SetCameraId(image.ImageId());
-
+    image.SetFrameId(image.ImageId());
     // Add camera if it doesn't exist
-    if (!reconstruction.ExistsCamera(image.CameraId())) {
-      colmap::Camera camera;
-      camera.camera_id = image.CameraId();
-      reconstruction.AddCamera(std::move(camera));
-    }
 
+    colmap::Camera camera = colmap::Camera::CreateFromModelId(image.CameraId(), colmap::CameraModelId::kSimplePinhole, 0, 0, 0);
+    reconstruction.AddCamera(std::move(camera));
+    
+    Rig rig;
+    rig.SetRigId(image.ImageId());
+    rig.AddRefSensor(camera.SensorId());
+
+    reconstruction.AddRig(std::move(rig));
+    colmap::CreateFrameForImage(image, Rigid3d(), reconstruction);
     reconstruction.AddImage(std::move(image));
   }
 
   // Create one rig per camera and frames for images
-  colmap::CreateOneRigPerCamera(reconstruction);
-  for (const auto& [image_id, image] : reconstruction.Images()) {
-    colmap::CreateFrameForImage(image, Rigid3d(), reconstruction);
-  }
+  // colmap::CreateOneRigPerCamera(reconstruction);
+  // for (const auto& [image_id, image] : reconstruction.Images()) {
+  //   colmap::CreateFrameForImage(image, Rigid3d(), reconstruction);
+  // }
 
   std::vector<colmap::PosePrior> pose_priors;
   if (gravity_path != "") {
