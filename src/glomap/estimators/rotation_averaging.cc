@@ -116,7 +116,6 @@ bool RotationEstimator::MaybeSolveGravityAlignedSubset(
 
   // Separate pairs into gravity-aligned subset.
   ViewGraph gravity_view_graph;
-  std::unordered_map<frame_t, Rigid3d> non_gravity_frames;
   size_t num_total_pairs = 0;
   for (const auto& [pair_id, image_pair] : view_graph.ValidImagePairs()) {
     const auto [image_id1, image_id2] = colmap::PairIdToImagePair(pair_id);
@@ -124,10 +123,8 @@ bool RotationEstimator::MaybeSolveGravityAlignedSubset(
         !reconstruction.ExistsImage(image_id2)) {
       continue;
     }
-
-    const Image& image1 = reconstruction.Image(image_id1);
-    const Image& image2 = reconstruction.Image(image_id2);
-    if (!image1.HasPose() || !image2.HasPose()) {
+    if (!reconstruction.Image(image_id1).HasPose() ||
+        !reconstruction.Image(image_id2).HasPose()) {
       continue;
     }
 
@@ -143,20 +140,6 @@ bool RotationEstimator::MaybeSolveGravityAlignedSubset(
     if (image1_has_gravity && image2_has_gravity) {
       gravity_view_graph.ImagePairs().emplace(
           pair_id, ImagePair(image_pair.cam2_from_cam1));
-      continue;
-    }
-
-    if (!image1_has_gravity) {
-      Frame* frame_ptr1 = image1.FramePtr();
-      non_gravity_frames.emplace(
-        frame_ptr1->FrameId(), std::move(frame_ptr1->RigFromWorld()));
-      frame_ptr1->ResetPose();
-    }
-    if (!image2_has_gravity) {
-      Frame* frame_ptr2 = image2.FramePtr();
-      non_gravity_frames.emplace(
-        frame_ptr2->FrameId(), std::move(frame_ptr2->RigFromWorld()));
-      frame_ptr2->ResetPose();
     }
   }
 
@@ -172,16 +155,25 @@ bool RotationEstimator::MaybeSolveGravityAlignedSubset(
 
   if (should_solve) {
     LOG(INFO) << "Solving subset 1-DOF rotation averaging problem";
-    gravity_view_graph.KeepLargestConnectedComponents(reconstruction);
+    // Copying the whole reconstruction is probably suboptimal. Maybe passing only frames, rigs and images would be an option.
+    colmap::Reconstruction gravity_reconstruction(reconstruction);
+    gravity_view_graph.KeepLargestConnectedComponents(gravity_reconstruction);
     if (!SolveRotationAveraging(
-            gravity_view_graph, pose_priors, reconstruction)) {
+            gravity_view_graph, pose_priors, gravity_reconstruction)) {
       return false;
     }
-  }
 
-  for (const auto& [frame_id, rig_from_world] : non_gravity_frames) {
-    reconstruction.Frame(frame_id).SetRigFromWorld(rig_from_world);
-    // reconstruction.RegisterFrame(frame_id);
+    for (const auto& [gravity_frame_id, gravity_frame] : gravity_reconstruction.Frames()) {
+      if (!gravity_frame.HasPose()) continue;
+      reconstruction.Frame(gravity_frame_id).SetRigFromWorld(std::move(gravity_frame.RigFromWorld()));
+    }
+    
+    for (const auto& [gravity_rig_id, gravity_rig] : gravity_reconstruction.Rigs()) {
+      for (const auto& [sensor_id, sensor_from_rig] : gravity_rig.NonRefSensors()) {
+        if (!gravity_rig.HasSensorFromRig(sensor_id)) continue;
+        reconstruction.Rig(gravity_rig_id).SetSensorFromRig(sensor_id, sensor_from_rig);
+      }
+    }
   }
 
   return true;

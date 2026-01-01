@@ -182,6 +182,7 @@ int RunRotationAverager(int argc, char** argv) {
     image.SetFrameId(image.ImageId());
     // Add camera if it doesn't exist
 
+    // This is probably suboptimal. Maybe passing only frames, rigs, and images to SolveRotationAveraging later might be an option.
     colmap::Camera camera = colmap::Camera::CreateFromModelId(image.CameraId(), colmap::CameraModelId::kSimplePinhole, 0, 0, 0);
     reconstruction.AddCamera(std::move(camera));
     
